@@ -27,19 +27,22 @@ whenToUse: "处理GitCode PR交付、门禁与评审跟进，使用当前配置�
 | 动作 | 端点 | 认证 |
 | --- | --- | --- |
 | 读 PR 详情/文件/提交 | `GET /repos/{owner}/{repo}/pulls/{n}`、`/files`、`/commits` | 匿名可读 |
-| 读 PR 评论 | `GET /repos/{owner}/{repo}/pulls/{n}/comments` | 匿名可读（`/reviews` 端点不通） |
-| 开 PR | `POST /repos/{owner}/{repo}/pulls` `{title, head, base, body}` | Bearer |
-| 改 PR 标题/正文 | `PATCH /repos/{owner}/{repo}/pulls/{n}` `{title, body}` | Bearer |
-| 发 PR 评论 | `POST /repos/{owner}/{repo}/pulls/{n}/comments` `{body}` | Bearer |
-| 触发门禁 | 上面同一个评论端点，body 发 `compile` | Bearer |
+| 读 PR 评论 | `GET …/pulls/{n}/comments` | 匿名可读（`/reviews` 端点不通） |
+| 开 PR | `POST …/pulls` `{title, head, base, body}` | Bearer |
+| 改 PR 标题/正文 | `PATCH …/pulls/{n}` `{title, body}` | Bearer |
+| 发 PR 评论 / 触发门禁 | `POST …/pulls/{n}/comments` `{body}`，body 发 `compile` | Bearer |
+| 列表/读 issue | `GET …/issues?state=all&per_page=100`、`GET …/issues/{n}/comments` | 匿名可读 |
+| 发 issue 评论 / 关 issue | `POST …/issues/{n}/comments`、`PATCH …/issues/{n}` | Bearer |
 
-**取令牌**：用本机已存的 git 凭据，不要另建凭据、不要写进 URL。
+**取令牌**：用本机已存的 git 凭据，别另建、别写进 URL。
 
 ```bash
 git credential fill      # stdin: protocol=https / host=gitcode.com / 空行
 ```
 
-返回的 `password` 即令牌（GitCode 是 24 位串），`Authorization: Bearer <token>` 有效。PS 管道给 git 喂 stdin 会注入 BOM 导致 `missing protocol field`，用 Python `subprocess.run(stdin=...)` 或 `Start-Process -RedirectStandardInput`。
+返回的 `password` 即令牌（24 位串）。PS 管道喂 stdin 会注入 BOM 报 `missing protocol field`，改用 Python `subprocess.run(stdin=...)`。
+
+**关 issue 只认 `{"state":"close"}`**：值必须 `close`/`reopen`；写 `closed` 报 `'state_event': input must in [reopen, close]`，写 `state_event` 字段报 `at least one parameter must be provided`。关闭前按 master 现状逐条核 issue 诉求（不看 PR 是否合入），关后回读 `state=closed`+`finished_at`。核查清单与错误原文见 [issue-close.md](references/issue-close.md)。
 
 **建 PR 的关键点**：fork 源写成 `用户名:分支名`（如 `EliasKaslan:ci/master-2620-pairing`），只给分支名会被当成上游同名分支。建完回读 `title/base.sha/head.sha/files/body`，确认中文正文没变成 `?`、文件清单与本地 diff 一致。
 
@@ -47,10 +50,8 @@ git credential fill      # stdin: protocol=https / host=gitcode.com / 空行
 
 **门禁判读**：
 - 触发靠 PR 评论 `compile`（AtlasAccount 回评论 `CI 流水线已启动` + run 链接），标签从 `ci-pipeline-running` 翻成 `ci-pipeline-passed` / 失败态。
-- `ci-pipeline-passed` 只说明流水线整体结论，**不能证明 workflow 引用的容器镜像可拉**：曾出现 head 引用的新镜像在 SWR 返回 404 而 PR 仍带绿标（该 PR 只改 ci/ 与 .gitcode/，UT 是否真跑无从证）。凡改 `container.image` 的 PR 必须另行直连 registry 验镜像存在。
+- `ci-pipeline-passed` 只说明流水线整体结论，**不能证明 workflow 引用的容器镜像可拉**：曾出现 head 引用镜像 404 而 PR 仍带绿标。改 `container.image` 的 PR 必须另验镜像可拉。
 - `mergeable_state.reason.merged_by_user_passed` 提示 "do not have PUSH permission" 或 "protected branch, you do not have MERGE permission"，都只反映查询账号无合并权，不是 PR 的阻塞项。
-
-完整字段还包括 `can_merge_check`、`approval_approvers_required_passed`；`stat/needs-squash` 只表示合入时要 squash，**不阻塞合入**。
 
 ## ascend-robot 自动合入的门禁集合（MindSpeed-Ops 实测 2026-11）
 
