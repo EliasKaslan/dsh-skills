@@ -3,7 +3,7 @@
   "generated_by": "dsh-plugin-skill-publish",
   "skill_count": 73,
   "file_count": 292,
-  "total_bytes": 13321916,
+  "total_bytes": 13323363,
   "skills": [
     {
       "name": "ace-step-music-gen-on-ascend",
@@ -409,7 +409,7 @@
       "path": "skills/pr-diff-forensics",
       "description": "读 GitHub PR 全文改动：patch-diff 取 diff、head sha 锁文件、stub 依赖复算宣称数字",
       "files": 1,
-      "bytes": 2553
+      "bytes": 4000
     },
     {
       "name": "prior-agent-artifact-audit",

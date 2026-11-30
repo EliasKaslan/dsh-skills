@@ -29,10 +29,30 @@ https://patch-diff.githubusercontent.com/raw/<owner>/<repo>/pull/<n>.diff
 
 ## 取"改后"文件：用 head sha 锁死
 
-`https://raw.githubusercontent.com/<fork>/<repo>/<head_sha>/<path>`，head sha 取 PR API 的 `head.sha`，不要用 main（会漂）。
-顺带的审计点：PR body 里的 "Tested revision" 若 ≠ head sha，说明 head 上有未被该次验证覆盖的提交，要在结论里写明。
+## 取「改后」文件：先确认 head 真的变了，再用 sha 锁死
 
-下载到 scratch 目录后按行 grep（`[IO.File]::ReadAllLines($p,[Text.Encoding]::UTF8)` 配行号），只把命中行贴进上下文，比 web_fetch 整个文件省一个数量级。
+**坑**：PR 页面/API 的 `head.sha` 会滞后于刚推到 fork 的提交。只读一次 `/pulls/<n>` 就断言"PR 没更新"，会把已经改过的分支判成没改；照着旧 diff 重出一版，等于白做。
+
+判定要三个端点交叉验证，且都带 cache-buster（`?ts=<epoch>`：GitHub 忽略未知参数，但代理会按 URL 缓存）：
+
+```powershell
+$ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$H=@{'User-Agent'='dsh';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'}
+# 1) 分支指针 —— 最灵敏，push 后几乎立刻变
+GET https://api.github.com/repos/<fork-owner>/<repo>/git/ref/heads/<branch>?ts=$ts   # → .object.sha
+# 2) 仓库最近 push 时间 —— 判断"是不是刚刚推的"
+GET https://api.github.com/repos/<fork-owner>/<repo>?ts=$ts                          # → .pushed_at
+# 3) PR 本体 —— base 仓，取 head.sha / updated_at
+GET https://api.github.com/repos/<base-owner>/<repo>/pulls/<n>?ts=$ts
+```
+
+三者指向同一个新 sha 才算数。1) 2) 已变、3) 仍是旧 sha，就过一会重查，别急着回"没更新"。
+
+确认 sha 后取文件：`https://raw.githubusercontent.com/<fork>/<repo>/<head_sha>/<path>`，不要用 main（会漂）。顺带审计点：PR body 里的 "Tested revision" 若 ≠ head sha，说明 head 上有未被该次验证覆盖的提交。
+
+下载到 scratch 目录后按行 grep（`[IO.File]::ReadAllLines($p,[Text.Encoding]::UTF8)` 配行号），只把命中行贴进上下文，比 web_fetch 整文件省一个数量级。
+
+**要回答"这一版到底改了什么"**：把两个 sha 的同名文件各下一份，本地 `difflib.unified_diff` 出一份 v1→v2 diff。直接读新的 PR diff 会被大量未变上下文淹没；两版文件对拉，变化通常只剩几十行，且能区分"真实改动"与"文件被拆/被删"。
 
 ## 复算"宣称数字"：给重依赖造假模块
 
