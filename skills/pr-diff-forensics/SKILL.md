@@ -6,14 +6,10 @@ whenToUse: 需要拿到 PR 的完整 diff、按 head sha 取改后文件、或�
 
 # PR diff 取证工具链
 
-# PR diff 取证工具链
-
 ## 何时调用
 
 要逐条读懂一个 GitHub PR 的全部改动（而不是复述 body），或要核对 PR 里"枚举了 N 个张量 / 改了 N 个文件"这类数字是否成立。
 只做交付流程 / CI 判读 → `github-pr-flow`；判断宣称有没有落盘证据的口径 → `external-repo-claim-audit`。本 skill 只放取数与复算的机械步骤。
-
-## 取 diff：别打 github.com 的 .diff
 
 ## 取 diff：别打 github.com 的 .diff
 
@@ -39,8 +35,6 @@ $r=Invoke-WebRequest -Uri "https://api.github.com/repos/<owner>/<repo>/pulls/<n>
 ```
 
 两个端点给的是同一份 diff；API 侧有速率限制，但不受 patch-diff 的 CDN 故障影响。写进文件时用 `[IO.File]::WriteAllText(..., UTF8Encoding($false))`，避免 BOM 影响后续解析。
-
-## 取"改后"文件：用 head sha 锁死
 
 ## 取「改后」文件：先确认 head 真的变了，再用 sha 锁死
 
@@ -93,31 +87,10 @@ print(len(list(m.enumerate_parameter_shapes(cfg))))
 
 判据：复算 == 宣称 → 记"有落盘证据"，并给**分类算式**；不等 → 写清差异来源（早期 revision / 文件合并改名 / 漏一类张量 / 分支没走到），不要直接判造假。复算脚本留档，它本身就是复核材料。
 
-## Rebase 之后：分清"本 PR 改的"和"main 走到的"
+## 更新或落后：先分清"本 PR 改的"和"base 走到的"
 
-## Rebase 之后：分清"本 PR 改的"和"main 走到的"
+**触发**：PR 被 rebase / 解冲突后要重审；或 diff 的文件数与平台 `/pulls/{n}/files` 对不上、怀疑夹带改动。
 
-**触发**：PR 被 rebase / 解冲突后要重新 review，或用户问"这次刷新改了哪些地方"。
-
-直接比对两版的**文件内容**会被 main 的进展淹没——一个文件可能凭空多出几百行，全是依赖分支带进来的，与本 PR 无关。判据是 PR diff 里的**每文件 +/− 计数**：
-
-```powershell
-$cur=$null;$a=0;$del=0
-foreach($line in ($diff -split "`n")){
-  if($line -match '^diff --git a/(\S+)'){
-    if($cur){ "{0,-70} +{1}/-{2}" -f $cur,$a,$del }; $cur=$Matches[1]; $a=0; $del=0
-  } elseif($line -match '^\+' -and $line -notmatch '^\+\+\+'){ $a++ }
-  elseif($line -match '^-' -and $line -notmatch '^---'){ $del++ }
-}
-if($cur){ "{0,-70} +{1}/-{2}" -f $cur,$a,$del }
-```
-
-- 某文件 +/− 与上一版**相同** → 本 PR 对该文件的贡献没变，文件变大只是 base 前进；行号整体漂移，别把漂移当改动。
-- 某文件 +/− 变了 → 才需要逐 hunk 看，且先确认变的是"新增内容"还是"冲突解决残留"。
-
-再顺手查两类 rebase 残留：
-
-1. **连续重复行**（解冲突时两侧都保留）：逐行比 `lines[i] == lines[i-1]` 且非空行。典型产物是同一句赋值写两遍，无害但应清掉。
-2. **被签名的 hunk**：新 base 给同名方法加了参数/类型注解时，确认 PR 的 hunk 仍是最小改动，而不是把整段重写。
-
-同时核对三处状态：`mergeable`、`merge-conflicts` 标签是否仍在、commit 数是否被 rebase 改写（历史重排后 commit 数会变），以及 PR body 首行是否改成 "Rebased on main <sha>"。
+- **分支落后** base：`git diff origin/master <head>` 是两点对比，base 侧新提交会以"被删除/被回退"形式出现。用 `git show --stat <head>` 对齐平台文件数；`git merge-base --is-ancestor origin/master <head>` 返回 1 即落后。多出的文件属 base 进展，结论写"建议先 rebase"，别写"夹带"——合并取并集，不会回退。
+- **已 rebase**：比对文件全文会被 base 进展淹没，改看每文件 +/− 计数；+/− 与上一版相同 → 该文件贡献没变，行号漂移别当改动。脚本与残留检查见 [per-file-counts.md](references/per-file-counts.md)。
+- 收尾核对：`mergeable`、`merge-conflicts` 标签、commit 数是否被改写、body 是否标了新基线 sha。
