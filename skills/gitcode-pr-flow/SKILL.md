@@ -55,15 +55,14 @@ git credential fill      # stdin: protocol=https / host=gitcode.com / 空行
 
 ## ascend-robot 自动合入的门禁集合（MindSpeed-Ops 实测 2026-11）
 
-按标签集合对：`approved`+`lgtm`+`ci-pipeline-passed`+`ascend-cla/yes`+`docs-ci-pipeline-success` 齐了才动，末道标签后 7~10s 合入。
+齐标签才合：`approved`+`lgtm`+`ci-pipeline-passed`+`ascend-cla/yes`+`docs-ci-pipeline-success`。
 
-- 代码更新会清掉 `ci-pipeline-passed`，须再评论 `compile` 在新 head 重跑；**不必重新 /approve**。
-- `labels[].updated_at` 是标签落地时间；标签只是线索，结论绑当前 head SHA 的 run。
-- 查 run/job 走 **v8**（v5 无线）：`/api/v8/repos/{o}/{r}/actions/runs[?per_page=100]`、`…/runs/{run_id}`、`…/runs/{run_id}/jobs/{job_id}`。字段/坑见 [v8 API](references/gitcode-actions-v8-api.md)。
-- **`Job(<a>_<b>)` 不是 run id**：它是 job 的 `exec_id`。
-- 判读：`步骤初始化步骤执行失败`+`start_time=null` = 排队到超时、容器没起来；`步骤run X执行失败` 才是脚本挂。
+- 代码更新清 `ci-pipeline-passed`，须再 `compile` 重跑，不必重新 `/approve`；`updated_at` 只是落地时间，别把旧 head 的绿当当前的。
+- run/job 走 **v8** `/api/v8/repos/{o}/{r}/actions/runs`、`…/runs/{run_id}[/jobs/{job_id}]`；**匿名 `HTTP Error 404`**（v5 匿名可读），无 Bearer 靠标签+时间线。见 [v8 API](references/gitcode-actions-v8-api.md)。
+- `mergeable_state` 是对象：`state=false` 且 `conflict_passed`/`ci_state_passed` 为 true、`approval_*_passed=false` = 只差评审；`merged_by_user_passed=false` 是无合并权，非阻塞。
+- `Job(<a>_<b>)` 是 `exec_id` 非 run id；`步骤初始化步骤执行失败`+`start_time:null`=排队超时，`步骤run X执行失败`=脚本挂。
 
-细节见 [坑与判据](references/maintenance-log.md)。
+细节见[坑](references/maintenance-log.md)
 
 ## 评审意见定点取证：diff_comment 锚点与按 sha 读原文
 
