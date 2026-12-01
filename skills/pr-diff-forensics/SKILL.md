@@ -44,28 +44,35 @@ $r=Invoke-WebRequest -Uri "https://api.github.com/repos/<owner>/<repo>/pulls/<n>
 
 ## 取「改后」文件：先确认 head 真的变了，再用 sha 锁死
 
-**坑**：PR 页面/API 的 `head.sha` 会滞后于刚推到 fork 的提交。只读一次 `/pulls/<n>` 就断言"PR 没更新"，会把已经改过的分支判成没改；照着旧 diff 重出一版，等于白做。
-
-判定要三个端点交叉验证，且都带 cache-buster（`?ts=<epoch>`：GitHub 忽略未知参数，但代理会按 URL 缓存）：
+**坑**：PR 页面/API 的 `head.sha` 会滞后于刚推到 fork 的提交。只读一次就断言"PR 没更新"，会把已改过的分支判成没改。三个端点都带 cache-buster（`?ts=<epoch>`；GitHub 忽略未知参数，代理会按 URL 缓存）交叉验证，指向同一新 sha 才算数：
 
 ```powershell
 $ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-$H=@{'User-Agent'='dsh';'Accept'='application/vnd.github+json';'Cache-Control'='no-cache'}
-# 1) 分支指针 —— 最灵敏，push 后几乎立刻变
-GET https://api.github.com/repos/<fork-owner>/<repo>/git/ref/heads/<branch>?ts=$ts   # → .object.sha
-# 2) 仓库最近 push 时间 —— 判断"是不是刚刚推的"
-GET https://api.github.com/repos/<fork-owner>/<repo>?ts=$ts                          # → .pushed_at
-# 3) PR 本体 —— base 仓，取 head.sha / updated_at
+# 1) 分支指针（push 后几乎立刻变）→ .object.sha
+GET https://api.github.com/repos/<fork-owner>/<repo>/git/ref/heads/<branch>?ts=$ts
+# 2) 仓库 pushed_at —— 判断"是不是刚推的"
+GET https://api.github.com/repos/<fork-owner>/<repo>?ts=$ts
+# 3) PR 本体（base 仓）→ head.sha / updated_at
 GET https://api.github.com/repos/<base-owner>/<repo>/pulls/<n>?ts=$ts
 ```
 
-三者指向同一个新 sha 才算数。1) 2) 已变、3) 仍是旧 sha，就过一会重查，别急着回"没更新"。
+1)2) 已变、3) 仍旧 sha → 过一会重查，别急着回"没更新"。取文件用 `raw.githubusercontent.com/<fork>/<repo>/<head_sha>/<path>`，不要用 main（会漂）。body 里 "Tested revision" ≠ head sha → head 上有该次验证未覆盖的提交。下到 scratch 后按行 grep 只贴命中行；要回答"这一版改了什么"，两版同名文件本地 `difflib.unified_diff`，比读 PR diff 省一个数量级。
 
-确认 sha 后取文件：`https://raw.githubusercontent.com/<fork>/<repo>/<head_sha>/<path>`，不要用 main（会漂）。顺带审计点：PR body 里的 "Tested revision" 若 ≠ head sha，说明 head 上有未被该次验证覆盖的提交。
+**仓在 gitcode 时**：`gitcode.com/<owner>/<repo>/blob/<sha>/<path>` 与 `.../raw/<sha>/<path>` 浏览器能看，程序取只回 HTML 外壳（200，上百 KB 或几 KB）。真源码只在 raw 子域：
 
-下载到 scratch 目录后按行 grep（`[IO.File]::ReadAllLines($p,[Text.Encoding]::UTF8)` 配行号），只把命中行贴进上下文，比 web_fetch 整文件省一个数量级。
+```python
+# 主力：https://raw.gitcode.com/<owner>/<repo>/raw/<sha>/<path>
+# 备用：https://api.gitcode.com/api/v4/projects/<owner>%2F<repo>/repository/files/<urlenc-path>/raw?ref=<sha>
+import urllib.request, urllib.parse
+url = f"https://raw.gitcode.com/{o}/{r}/raw/{sha}/{urllib.parse.quote(path)}"
+req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://gitcode.com/"})
+src = urllib.request.urlopen(req, timeout=60).read().decode("utf-8", "replace")
+```
 
-**要回答"这一版到底改了什么"**：把两个 sha 的同名文件各下一份，本地 `difflib.unified_diff` 出一份 v1→v2 diff。直接读新的 PR diff 会被大量未变上下文淹没；两版文件对拉，变化通常只剩几十行，且能区分"真实改动"与"文件被拆/被删"。
+- 判成功别用体积：HTML 外壳也回 200 且可能很大。落盘前 grep `# SPDX` / `def ` 等源码特征。
+- `csrc/**/*.cpp` 在 raw 子域稳定 **403**、body `暂不支持预览`、响应头 `Server: elb` + `HWWAFSESTIME` → 是 WAF 预览拦截**不是权限**，换上面的 API 通道即 200。
+- 连发十几个请求后大量 **403** 是限流不是权限：带 `Referer`、每请求间隔约 2s、按轮退避后可全部取回。
+- 某路径 404 时先换仓再判"不存在"：同一功能文件可能只存在于训练仓或推理仓中的一个。
 
 ## 复算"宣称数字"：给重依赖造假模块
 
