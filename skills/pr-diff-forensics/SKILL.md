@@ -15,17 +15,30 @@ whenToUse: 需要拿到 PR 的完整 diff、按 head sha 取改后文件、或�
 
 ## 取 diff：别打 github.com 的 .diff
 
-用 `github.com/<o>/<r>/pull/<n>.diff` 会让 web_fetch 直接失败：
+## 取 diff：别打 github.com 的 .diff
+
+`github.com/<o>/<r>/pull/<n>.diff` 会被 web_fetch 拦下（cross-origin redirect 到 patch-diff 域），原报错：
 
 ```
 Error: cross-origin redirect to https://patch-diff.githubusercontent.com is not followed automatically; retry against that URL directly
 ```
 
-改成直连：
+直连：
 
 ```
 https://patch-diff.githubusercontent.com/raw/<owner>/<repo>/pull/<n>.diff
 ```
+
+但 patch-diff 会间歇性 **503**（连续重试数次仍失败）。这时改用 GitHub API 的 diff media type，一次拿到完整 unified diff，比逐文件 `pulls/<n>/files` 更省：
+
+```powershell
+$ts=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+$H=@{'User-Agent'='dsh';'Accept'='application/vnd.github.v3.diff';'Cache-Control'='no-cache'}
+$r=Invoke-WebRequest -Uri "https://api.github.com/repos/<owner>/<repo>/pulls/<n>?ts=$ts" -Headers $H -UseBasicParsing -TimeoutSec 60
+[Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())    # 内容就是 diff
+```
+
+两个端点给的是同一份 diff；API 侧有速率限制，但不受 patch-diff 的 CDN 故障影响。写进文件时用 `[IO.File]::WriteAllText(..., UTF8Encoding($false))`，避免 BOM 影响后续解析。
 
 ## 取"改后"文件：用 head sha 锁死
 
@@ -72,3 +85,32 @@ print(len(list(m.enumerate_parameter_shapes(cfg))))
 ```
 
 判据：复算 == 宣称 → 记"有落盘证据"，并给**分类算式**；不等 → 写清差异来源（早期 revision / 文件合并改名 / 漏一类张量 / 分支没走到），不要直接判造假。复算脚本留档，它本身就是复核材料。
+
+## Rebase 之后：分清"本 PR 改的"和"main 走到的"
+
+## Rebase 之后：分清"本 PR 改的"和"main 走到的"
+
+**触发**：PR 被 rebase / 解冲突后要重新 review，或用户问"这次刷新改了哪些地方"。
+
+直接比对两版的**文件内容**会被 main 的进展淹没——一个文件可能凭空多出几百行，全是依赖分支带进来的，与本 PR 无关。判据是 PR diff 里的**每文件 +/− 计数**：
+
+```powershell
+$cur=$null;$a=0;$del=0
+foreach($line in ($diff -split "`n")){
+  if($line -match '^diff --git a/(\S+)'){
+    if($cur){ "{0,-70} +{1}/-{2}" -f $cur,$a,$del }; $cur=$Matches[1]; $a=0; $del=0
+  } elseif($line -match '^\+' -and $line -notmatch '^\+\+\+'){ $a++ }
+  elseif($line -match '^-' -and $line -notmatch '^---'){ $del++ }
+}
+if($cur){ "{0,-70} +{1}/-{2}" -f $cur,$a,$del }
+```
+
+- 某文件 +/− 与上一版**相同** → 本 PR 对该文件的贡献没变，文件变大只是 base 前进；行号整体漂移，别把漂移当改动。
+- 某文件 +/− 变了 → 才需要逐 hunk 看，且先确认变的是"新增内容"还是"冲突解决残留"。
+
+再顺手查两类 rebase 残留：
+
+1. **连续重复行**（解冲突时两侧都保留）：逐行比 `lines[i] == lines[i-1]` 且非空行。典型产物是同一句赋值写两遍，无害但应清掉。
+2. **被签名的 hunk**：新 base 给同名方法加了参数/类型注解时，确认 PR 的 hunk 仍是最小改动，而不是把整段重写。
+
+同时核对三处状态：`mergeable`、`merge-conflicts` 标签是否仍在、commit 数是否被 rebase 改写（历史重排后 commit 数会变），以及 PR body 首行是否改成 "Rebased on main <sha>"。
