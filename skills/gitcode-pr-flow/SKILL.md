@@ -83,4 +83,6 @@ git credential fill      # stdin: protocol=https / host=gitcode.com / 空行
 
 ## lgtm/approve 权限名单来源
 
-`/lgtm` 只认 reviewers、`/approve` 只认 committers，按模块分别计数；名单在 `Ascend/community` 的 `MindSpeed/sigs/<仓>/sig-info.yaml`（仓库级 + `entry_configs[].path`）。判「为什么没打上标签」先比对评论人 gitcode-id 是否在该模块名单（大小写敏感，改动约 10min 后生效）。取法与实测见 [references/lgtm-approve-permission-source.md](references/lgtm-approve-permission-source.md)。
+## lgtm/approve 权限名单来源
+
+`/lgtm` 只认 reviewers、`/approve` 只认 committers，按模块计数；名单在 `Ascend/community` 的 `MindSpeed/sigs/<仓>/sig-info.yaml`（仓库级 + `entry_configs[].path`），阈值在 `Ascend/infrastructure` 的 `config/bot-review-config.yaml`（MindSpeed-Ops：2 lgtm + 1 approve + squash）。`.gitcode/**` 无路径级审批人，与普通 PR 同门禁。未打标签先比对评论人 gitcode-id（大小写敏感，改动约 10min 生效）。见 [references/lgtm-approve-permission-source.md](references/lgtm-approve-permission-source.md)。
