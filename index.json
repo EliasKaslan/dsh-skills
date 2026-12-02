@@ -2,8 +2,8 @@
   "schema": 1,
   "generated_by": "dsh-plugin-skill-publish",
   "skill_count": 73,
-  "file_count": 294,
-  "total_bytes": 13330959,
+  "file_count": 295,
+  "total_bytes": 13334191,
   "skills": [
     {
       "name": "ace-step-music-gen-on-ascend",
@@ -100,8 +100,8 @@
       "name": "ascend-server-access",
       "path": "skills/ascend-server-access",
       "description": "按用户维护的当前服务器资源选机、匹配账号和连接 SSH，诊断 Windows 经 UniVPN 访问昇腾时的双隧道、路由、握手和跨机通信。",
-      "files": 13,
-      "bytes": 21987
+      "files": 14,
+      "bytes": 25219
     },
     {
       "name": "ascend-server-layout",
