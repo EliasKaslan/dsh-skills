@@ -1,6 +1,6 @@
 ---
 name: "vuln-scan-report-verification"
-description: "第三方漏洞扫描报告的基线、可达性、攻击输入和严重性复核。适用于\"这个高危是真的吗 / 行号对不对 / 注入能用吗 / 定级高不高 / 有没有漏报\"。不适用：仅审文档扫描分数 → 用 `aidd-report-reader`。"
+description: 漏洞扫描报告核实与修复落地对账：可达性、定级、漏报，以及对应哪个PR、是否真合入。适用于"这个高危真的吗 / 这些漏洞对应哪个PR / 真的修好了吗"。不适用：仅审文档扫描分数 → 用 `aidd-report-reader`。
 whenToUse: "处理第三方漏洞扫描报告的基线、可达性、攻击输入和严重性复核时加载；模型看不到本节，触发以description为准。"
 ---
 
@@ -29,3 +29,51 @@ CLI argv/本机环境变量可能来自不可信文件、CI配置或低权限用
 报告逐项给：基线与漂移、可达路径、控制主体/前置条件、防护和剩余影响、证据等级、修复状态、未覆盖项。复现实验使用本地合成数据或授权隔离环境，不把审查扩展成对未知外部目标的利用测试。
 
 来源：DSH vuln-scan-report-verification，2026-11-16静态审查并核对CMake一手文档；本轮没有扫描/攻击真实目标。
+
+## 修复归属与落地核验：报告 → PR → master 三步对账
+
+## 修复归属与落地核验：报告 → PR → master
+
+核实完报告真伪之后，紧接着会被问"这条对应哪个 PR、到底修没修"。**不要用 PR 状态回答**——PR 合入 ≠ 你的改动落地，报告有 PR ≠ 已经修好。
+
+### 三步对账（顺序不能反）
+
+```powershell
+# 1) 先看 master 实际代码：按符号 grep，不要按报告行号（扫描时点的行号会漂移）
+git -C <repo> fetch origin master
+git -C <repo> grep -n -I -E '<修复标记，如 subprocess\.run / URL_HASH / weights_only>' origin/master -- <报告给的主位置文件>
+
+# 2) 再看是哪个提交带进来的
+git -C <repo> log --since=<扫描日期> --format='%h %ad %s' --date=short origin/master -- <同一文件>
+
+# 3) 最后才把提交对到 PR：列出候选 PR 并比对改动文件
+GET /repos/<o>/<r>/pulls?state=all&per_page=100&page=N
+GET /repos/<o>/<r>/pulls/<n>/files
+```
+
+判定口径：**master 上代码已变 = 已修**；只有 PR = 在途；两者都没有 = 未修无人接。
+
+### 三个会让对账出错的坑（均实测）
+
+1. **修复可能被折叠进不相关的 PR**。一条"收紧静态扫描排除规则"的 PR，因为收紧后会让某文件的告警现形，合入方直接把另一个 PR 里的命令注入修复一并提交了。→ 所以"这条洞有没有专门的 PR"是错问题，只能按 master 代码判。
+2. **合入方常重写你的实现**。函数名、写法、甚至文件集合都可能变（本次同类改动被改成 `case` 校验、glob 排除、`getattr(torch, dtype)` 校验）。→ 核对时以上游 master 为准，别拿自己的分支当依据。
+3. **同一批扫描的不同批次 ID 会撞车**。两批报告可能都有 `M-0006` 但指向完全不同的洞。→ 引用任何 ID 都必须带批次日期，否则会对错文件。
+
+### 一条发现可能只被修了一半
+
+报告标题里塞了两个问题时（例如"无完整性校验**且** glob 无序选取"），PR 很可能只解决其中一个。→ **读 `pulls/:n/files` 里的 patch，不要读 PR 标题**。同类信号：PR 描述只提 ID 不提子问题，通常就是部分覆盖。
+
+### 重复 PR 的识别
+
+同一条发现被两条 PR 同时认领时，别默认后一条更全。用无副作用的 `merge-tree` 判三方关系：
+
+```powershell
+git -C <repo> merge-tree --write-tree --name-only origin/master <branchA>   # 与主干是否冲突
+git -C <repo> merge-tree --write-tree --name-only <branchA> <branchB>       # 两条 PR 之间是否冲突
+```
+
+`mergeable=false` 的那条通常**两头都冲突**：既与主干冲突、又与另一条冲突。此时只能留一条，另一条必须 rebase 或关闭——重复 PR 挂着会互相拖累门禁。
+
+### 取 patch 的小坑
+
+`pulls/:n/files` 返回的元素里，`patch` 字段**可能是 dict 而不是字符串**（视接口版本而定）。直接 `.split("\n")` 会抛 `AttributeError: 'dict' object has no attribute 'split'`；先判类型再取值。

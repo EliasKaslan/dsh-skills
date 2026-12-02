@@ -3,7 +3,7 @@
   "generated_by": "dsh-plugin-skill-publish",
   "skill_count": 73,
   "file_count": 295,
-  "total_bytes": 13334191,
+  "total_bytes": 13337253,
   "skills": [
     {
       "name": "ace-step-music-gen-on-ascend",
@@ -491,9 +491,9 @@
     {
       "name": "vuln-scan-report-verification",
       "path": "skills/vuln-scan-report-verification",
-      "description": "第三方漏洞扫描报告的基线、可达性、攻击输入和严重性复核。适用于\\\"这个高危是真的吗 / 行号对不对 / 注入能用吗 / 定级高不高 / 有没有漏报\\\"。不适用：仅审文档扫描分数 → 用 `aidd-report-reader`。",
+      "description": "漏洞扫描报告核实与修复落地对账：可达性、定级、漏报，以及对应哪个PR、是否真合入。适用于\"这个高危真的吗 / 这些漏洞对应哪个PR / 真的修好了吗\"。不适用：仅审文档扫描分数 → 用 `aidd-report-reader`。",
       "files": 1,
-      "bytes": 3535
+      "bytes": 6597
     },
     {
       "name": "web-ui-contrast-audit",
