@@ -57,12 +57,12 @@ git credential fill      # stdin: protocol=https / host=gitcode.com / 空行
 
 齐标签才合：`approved`+`lgtm`+`ci-pipeline-passed`+`ascend-cla/yes`+`docs-ci-pipeline-success`。
 
-- 代码更新清 `ci-pipeline-passed`，须再 `compile` 重跑，不必重新 `/approve`；`updated_at` 只是落地时间，别把旧 head 的绿当当前的。
-- run/job 走 **v8** `/api/v8/repos/{o}/{r}/actions/runs`、`…/runs/{run_id}[/jobs/{job_id}]`；**匿名 `HTTP Error 404`**（v5 匿名可读），无 Bearer 靠标签+时间线。见 [v8 API](references/gitcode-actions-v8-api.md)。
-- `mergeable_state` 是对象：`state=false` 且 `conflict_passed`/`ci_state_passed` 为 true、`approval_*_passed=false` = 只差评审；`merged_by_user_passed=false` 是无合并权，非阻塞。
+- 代码更新清 `ci-pipeline-passed`，须再 `compile` 重跑，不必重 `/approve`；`updated_at` 只是落地时间。
+- run/job 走 **v8**，主机 `api.gitcode.com`；`gitcode.com/api/v8/…` 一律 404 `NOT_PATH`：`/api/v8/repos/{o}/{r}/actions/runs[/{run_id}[/jobs/{job_id}]]`，匿名 404 要 Bearer。见 [v8 API](references/gitcode-actions-v8-api.md)。
+- 改 `container.image` 的 PR：绿标不代表镜像可拉（404 仍绿标）；registry 匿名核 manifest+blob、runner 核 job `resource.container.image`/`初始化步骤`，见 [镜像可拉性](references/image-pullability.md)。
 - `Job(<a>_<b>)` 是 `exec_id` 非 run id；`步骤初始化步骤执行失败`+`start_time:null`=排队超时，`步骤run X执行失败`=脚本挂。
 
-细节见[坑](references/maintenance-log.md)
+见[坑](references/maintenance-log.md)
 
 ## 评审意见定点取证：diff_comment 锚点与按 sha 读原文
 
