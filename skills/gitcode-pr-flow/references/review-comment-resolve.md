@@ -1,31 +1,37 @@
-# 评审线程「已解决」的 API 可达性（GitCode 实测）
+# 评审线程：回复与「已解决」的正确端点（GitCode 实测）
 
-目标：把一条 `comment_type=diff_comment`、`resolved=false` 的评审意见标记为已解决。结论：**API 没有这个能力，只能在网页点**。
+目标：对一条 `comment_type=diff_comment` 的意见**在线程内回复**并置为已解决。两者都能走 v5 API。
 
-## 试过的端点（全部失败）
+## 先拿 discussion_id
+
+`GET /repos/{o}/{r}/pulls/{n}/comments?per_page=100` 返回的每条 diff_comment 里有 `discussion_id`（48 位 hex）。下面两个端点都用它，不用 comment `id`。
+
+## 能用的两个端点
+
+| 动作 | 方法与路径 | body | 结果 |
+| --- | --- | --- | --- |
+| 线程回复 | `POST /repos/{o}/{r}/pulls/{n}/discussions/{discussion_id}/comments` | `{"body": "…"}` | 201，`reply[]` 立刻 +1 |
+| 置为已解决 | `PUT /repos/{o}/{r}/pulls/{n}/comments/{discussion_id}` | `{"resolved": true}` | 200，`resolved` → true |
+
+均需 `Authorization: Bearer <token>`（`git credential fill` 取，host=gitcode.com）。
+
+## 试过但失败的形状（别重复）
 
 | 方法 | 路径 | 结果 |
 | --- | --- | --- |
-| PUT | `/repos/{o}/{r}/pulls/comments/{id}` | 405 `METHOD_NOT_ALLOWED` |
-| PATCH | `/repos/{o}/{r}/pulls/comments/{id}` body `{resolved:true}` | 400，提示允许字段里无 `resolved` |
-| PUT | `/repos/{o}/{r}/pulls/comments/{id}/resolved` | 404 |
-| PUT | `/repos/{o}/{r}/pulls/{n}/comments/{id}/resolved` | 404 |
-| POST | `/repos/{o}/{r}/pulls/comments/{id}/resolve` | 404 |
-| POST | `/repos/{o}/{r}/pulls/{n}/comments/{id}/resolve` | 404 |
-| PUT | `/repos/{o}/{r}/pulls/discussions/{discussion_id}/resolve` | 404 |
-| PUT/POST | `/repos/{o}/{r}/pulls/{n}/discussions/{discussion_id}/resolve` | 404 |
-| PUT | `/repos/{o}/{r}/pulls/{n}/discussions/{discussion_id}` | 404 `discussion not found.` |
+| PUT/POST | `/pulls/{n}/comments/{comment_id}/resolve` | 404 |
+| PUT/POST | `/pulls/{n}/comments/{comment_id}/resolved` | 404 |
+| PATCH | `/pulls/comments/{comment_id}` `{resolved:true}` | 400，合法字段无 `resolved` |
+| PUT/PATCH | `/pulls/{n}/discussions/{did}` | 404 |
+| PUT/POST | `/pulls/{n}/discussions/{did}/resolve` | 404 |
+| POST | `/pulls/{n}/comments` `{"body":…, "reply_id": <comment_id>}` | 201，但落成普通 PR 评论，`reply[]` 不增（偶有延迟后才归位，不可依赖） |
 
-`PATCH /pulls/comments/{id}` 的合法字段（服务端 400 里列出）：`body, severity, assignee_id, review_categories, review_modules, issue_id, issue_body, proposer_id`。
+结论：404/405 大多数是**把 discussion_id 写成了 comment id**，或给路径加了 `/resolved`。
 
-## 回复这件事
+## 网页端（仅作备选）
 
-`POST /repos/{o}/{r}/pulls/{n}/comments` 带 `{"body": ..., "reply_id": <comment_id>}` 返回 201，但原评论的 `reply[]` 仍为 `0`（落库为普通 PR 评论）——想要线程内回复只能走网页。
+匿名 Playwright 打开 `https://gitcode.com/{o}/{r}/pulls/{n}/files`：`web-api.gitcode.com/uc/api/v1/user/account-sessions` 返 401，右上角是「登录/注册」，搜「解决」无匹配 —— 无登录态点不了。API 能搞定就不要走这条路。
 
-## 所以
+## 验证闭环
 
-1. 修完代码：改文件、提交、推送、评论 `compile` 触发门禁；
-2. 在 PR 评论里写清楚「改了什么、commit 号」；
-3. 线程的「已解决」交给有网页会话的人点（微信/短信/密码/华为/OAuth 均为交互登录，密码框通常也不会自动填充）。
-
-判断一条意见是否“已经闭环”，靠当前 head 的文本 + 回复内容，而不是 `resolved` 布尔。
+改完重新 `GET /pulls/{n}/comments?per_page=100`：目标条目的 `reply[]` 有内容、`resolved` 为 true、且 `resolved_by` 是预期账号。只看到新回复但 `resolved` 仍 false，说明只做了一半。

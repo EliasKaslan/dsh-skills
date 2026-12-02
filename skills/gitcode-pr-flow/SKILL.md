@@ -66,17 +66,20 @@ git credential fill      # stdin: protocol=https / host=gitcode.com / 空行
 
 ## 评审意见定点取证：diff_comment 锚点与按 sha 读原文
 
-用于「确认某条评审意见是否成立 / PR 是否还需改 / 怎么回」。GitCode 的接口形状与 GitHub 不同：
+取意见：`GET …/pulls/{n}/comments?per_page=100`（默认只回 20 条；`/pulls/{n}/reviews` 在 GitCode 是 404）。行内意见 `comment_type=diff_comment`，每条都带 `discussion_id`；锚点看 `diff_position.start_new_line`。`reply[]` 里那句 "changed this line on `<sha>`" 是平台自动生成，不等于作者解释、更不等于已修复——必须回读该 sha 的实际 diff。判"文档写法有没有实现依据"以 **PR base 那份源码**为准，别拿本地 HEAD 冒充 base。
 
-- 取评审意见：`GET https://gitcode.com/api/v5/repos/{owner}/{repo}/pulls/{n}/comments`（公共仓免鉴权可读），**必须带 `?per_page=100`**：默认只回 20 条，会误判「机器人没反应」。`/pulls/{n}/reviews` 在 GitCode 直接 404，别照 GitHub 心智找 reviews 端点。
-- 行内意见是 `comment_type=diff_comment` 的条目：锚点看 `diff_position.start_new_line`/`end_new_line`，闭环状态看 `resolved`（布尔）。`reply[]` 里那句 “changed this line on <sha>” 是平台自动生成的，不等于作者解释、更不等于已修复——必须回读该 sha 的实际 diff。
-- 不 clone 也能定点比对：`https://raw.gitcode.com/{owner}/{repo}/raw/{sha}/{仓库内路径}` 可读任意提交的文件，PR base、上一版 head、当前 head 都能取；落到磁盘后做 difflib 才能分辨「这行被修正还是被回退」。
-- 判「文档写法有没有原始实现依据」时，以 **PR base 那份实现源码**为准（`GET .../pulls/{n}` 拿 `base.sha` 后按上一条 URL 取文件）；别只读 head 的文档，也别拿本地 checkout 的 HEAD 冒充 base。
-- **回复与「已解决」**：回复用 `POST .../pulls/{n}/comments`；`resolved` 无法经 API 标记（试过的端点与报错见 [resolve 实测](references/review-comment-resolve.md)），只能在网页点「解决」，且网页要交互登录。
+**线程回复与「已解决」都能走 API**（此前"只能网页点"的结论已被实测推翻）：
+
+- 回复：`POST /repos/{o}/{r}/pulls/{n}/discussions/{discussion_id}/comments`，body `{"body":"…"}` → 201，立刻出现在该 discussion 的 `reply[]`。
+- 解决：`PUT /repos/{o}/{r}/pulls/{n}/comments/{discussion_id}`，body `{"resolved":true}` → 200，`resolved` 翻 true。
+- 两处都用 `discussion_id`（comment JSON 里直接给），不是 comment `id`，也没有 `/resolved` 后缀——用 comment id 或加后缀一律 404/405。
+
+不 clone 也能定点比文件：`https://raw.gitcode.com/{o}/{r}/raw/{sha}/{path}`（`blob/...` 只回 HTML 外壳）。其余细节（失败端点清单、429、网页端 401）见 [review-comment-resolve.md](references/review-comment-resolve.md)。
 
 坑：
-- 连续调 API 会 `HTTP Error 429`：匿名额度挂平台公共账号，耗尽后重试照样 429、要等小时窗口。一个脚本一次性批量取完（detail/files/comments/commits），别写轮询。
-- 平台自动回复挂在评论的 `reply[]` 里而不是新增一条 comment，只按列表时间线读会误判成「作者没回应」。
+
+- 连续调 API 会 `HTTP Error 429`：匿名额度挂平台公共账号，耗尽后重试照样 429，要等小时窗口。一个脚本一次性批量取完（detail/files/comments/commits），别写轮询。
+- 平台自动回复挂在评论的 `reply[]` 里而不是新增一条 comment，只按时间线读会误判成"作者没回应"。
 
 ## lgtm/approve 权限名单来源
 
