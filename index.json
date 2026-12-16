@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "generated_by": "dsh-plugin-skill-publish",
-  "skill_count": 73,
-  "file_count": 295,
-  "total_bytes": 13340403,
+  "skill_count": 74,
+  "file_count": 296,
+  "total_bytes": 13346087,
   "skills": [
     {
       "name": "ace-step-music-gen-on-ascend",
@@ -263,6 +263,13 @@
       "description": "解读第三方GitHub仓库并核查宣传数字有无落盘证据；适用于「帮我解读这个项目/这repo靠谱吗/它skill讲的啥」",
       "files": 1,
       "bytes": 6915
+    },
+    {
+      "name": "fanqie-novel-tracking",
+      "path": "skills/fanqie-novel-tracking",
+      "description": "番茄小说（fanqienovel.com）书籍连载数据取证：定位 bookId，取字数/章节/状态/更新时间，按目录时间戳统计更新频率与断更，查在读与榜位趋势，估算完结时间。",
+      "files": 1,
+      "bytes": 5684
     },
     {
       "name": "git-tag-diff-audit",
